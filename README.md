@@ -1,5 +1,9 @@
 # Roku Photos
 
+<p align="center">
+  <img src="./channel/images/channel-poster_fhd.png" alt="Roku Photos App" width="540">
+</p>
+
 A self-hosted Google Photos slideshow for Roku. You pick photos and videos in a web companion; a Roku channel pairs to your account and plays them full-screen.
 
 Google’s Photos Library API no longer allows apps to sync a user’s full library. This project uses the **Photos Picker API** instead: media enters the playlist only when you explicitly select it.
