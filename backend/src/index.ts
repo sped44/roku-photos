@@ -22,6 +22,11 @@ import {
   type PickedMediaItem,
 } from "./picker.js";
 import { Store, toPlaylistItem } from "./store.js";
+import {
+  deviceTokenFrom,
+  isAllowedMediaUpstream,
+  publicBaseUrl,
+} from "./http.js";
 
 const envPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../.env");
 dotenv.config({ path: envPath, override: true });
@@ -41,21 +46,6 @@ function writeSession(req: Request, data: SpikeSessionData): void {
 }
 
 const cfg = loadConfig();
-
-/** URL the Roku (or browser) should use for follow-on media links. */
-function publicBaseUrl(req: Request): string {
-  const fromEnv = process.env.PUBLIC_BASE_URL?.trim().replace(/\/$/, "");
-  if (fromEnv) {
-    return fromEnv;
-  }
-  const host = req.get("host");
-  if (host) {
-    const proto = req.protocol === "https" ? "https" : "http";
-    return `${proto}://${host}`;
-  }
-  return cfg.baseUrl;
-}
-
 const store = new Store(cfg.projectId);
 const app = express();
 
@@ -114,13 +104,8 @@ function layout(title: string, body: string): string {
 </html>`;
 }
 
-function deviceTokenFrom(req: Request): string | null {
-  const header = req.header("authorization");
-  if (header?.toLowerCase().startsWith("bearer ")) {
-    return header.slice(7).trim();
-  }
-  const q = req.query.token ?? req.query.deviceToken;
-  return q ? String(q) : null;
+function requestPublicBase(req: Request): string {
+  return publicBaseUrl(req, cfg.baseUrl, process.env.PUBLIC_BASE_URL);
 }
 
 async function withTokens(
@@ -227,6 +212,10 @@ app.get("/pick", async (req, res, next) => {
       layout(
         "Pick photos & videos",
         `
+        <p>
+          <a class="button secondary" href="/">Home</a>
+          <a class="button secondary" href="/link">Link Roku</a>
+        </p>
         <div class="card">
           <p>Select items in Google Photos. When you finish, they are saved as your Roku playlist.</p>
           <p><a class="button" href="${pickerUri}" target="_blank" rel="noopener">Open Google Photos picker</a></p>
@@ -471,8 +460,7 @@ app.get("/api/playlist", async (req, res) => {
       return;
     }
 
-    // Prefer the Host the Roku actually used (LAN IP), not BASE_URL=localhost.
-    const publicBase = publicBaseUrl(req);
+    const publicBase = requestPublicBase(req);
     const items = playlist.items.map((item) => ({
       id: item.id,
       type: item.type,
@@ -599,10 +587,7 @@ app.get("/media", async (req, res, next) => {
       return;
     }
     const target = String(req.query.u ?? "");
-    if (
-      !target.startsWith("https://lh3.googleusercontent.com/") &&
-      !target.startsWith("https://video-downloads.googleusercontent.com/")
-    ) {
+    if (!isAllowedMediaUpstream(target)) {
       res.status(400).send("Invalid media URL");
       return;
     }

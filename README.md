@@ -32,6 +32,14 @@ OAuth redirect URI:
 ## Local development
 
 ```bash
+make test              # backend unit tests
+make test-coverage
+make release           # test + deploy to Cloud Run
+make sideload          # package + install channel (ROKU_* from backend/.env)
+# or: make deploy / make package
+```
+
+```bash
 # Backend (needs ADC for Firestore)
 cd backend && cp .env.example .env   # fill OAuth secrets
 gcloud auth application-default login
@@ -40,14 +48,17 @@ npm install && npm run dev
 # Channel
 cd channel
 # set apiBaseUrl in components/MainScene.xml if needed
-./sideload.sh
-export ROKU_IP=... ROKU_PASS=...
-./sideload.sh install
+# Or from repo root after setting ROKU_IP / ROKU_PASS in backend/.env:
+make sideload
 ```
 
 ## Cloud Run redeploy
 
-See [infra/README.md](infra/README.md).
+```bash
+make release   # or: make deploy
+```
+
+See [infra/README.md](infra/README.md) for the manual docker/terraform steps.
 
 ## Channel Store packaging
 

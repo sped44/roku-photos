@@ -13,15 +13,18 @@ Sideloadable channel that pairs with the companion backend and runs a photo/vide
 
 ## Build / install
 
-```bash
-cd channel
-chmod +x sideload.sh
-./sideload.sh
+From repo root (reads `ROKU_IP` / `ROKU_PASS` from `backend/.env`):
 
-# install to device:
-export ROKU_IP=192.168.1.50
-export ROKU_PASS=your_dev_password
-./sideload.sh install
+```bash
+make package    # zip only
+make sideload   # zip + install
+```
+
+Or from `channel/`:
+
+```bash
+./sideload.sh
+./sideload.sh install   # also loads ../backend/.env
 ```
 
 ## Flow

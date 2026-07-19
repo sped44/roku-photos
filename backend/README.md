@@ -20,6 +20,16 @@ npm install
 npm run dev
 ```
 
+## Tests
+
+```bash
+npm test
+npm run test:watch
+npm run test:coverage
+```
+
+Vitest covers config, auth cookies, HTTP helpers, pair-code generation, playlist mapping, and Photos Picker client behavior (mocked fetch). Coverage HTML is written to `coverage/`.
+
 ## Web flow
 
 1. Sign in → Pick media → selection is saved to Firestore as your playlist

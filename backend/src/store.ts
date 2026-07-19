@@ -1,6 +1,7 @@
-import { Firestore, Timestamp } from "@google-cloud/firestore";
 import crypto from "node:crypto";
+import { Firestore, Timestamp } from "@google-cloud/firestore";
 import type { TokenSet } from "./auth.js";
+import { normalizePairCode } from "./http.js";
 
 export type PlaylistItem = {
   id: string;
@@ -52,8 +53,11 @@ const DEFAULT_CONFIG: SlideshowConfig = {
 export class Store {
   private db: Firestore;
 
-  constructor(projectId: string) {
-    this.db = new Firestore({ projectId });
+  constructor(projectIdOrDb: string | Firestore) {
+    this.db =
+      typeof projectIdOrDb === "string"
+        ? new Firestore({ projectId: projectIdOrDb })
+        : projectIdOrDb;
   }
 
   async upsertUser(
@@ -121,7 +125,7 @@ export class Store {
   }
 
   async getPairing(code: string): Promise<PairingRecord | null> {
-    const snap = await this.db.collection("pairings").doc(code.toUpperCase()).get();
+    const snap = await this.db.collection("pairings").doc(normalizePairCode(code)).get();
     if (!snap.exists) {
       return null;
     }
@@ -140,7 +144,7 @@ export class Store {
     code: string,
     userId: string,
   ): Promise<{ deviceToken: string }> {
-    const normalized = code.toUpperCase().replace(/[^A-Z0-9]/g, "");
+    const normalized = normalizePairCode(code);
     const ref = this.db.collection("pairings").doc(normalized);
     const deviceToken = crypto.randomBytes(24).toString("hex");
 
@@ -180,7 +184,7 @@ export class Store {
   }
 }
 
-function generatePairCode(): string {
+export function generatePairCode(): string {
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   const bytes = crypto.randomBytes(6);
   let code = "";
