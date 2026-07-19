@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<component name="MainScene" extends="Scene">
+  <script type="text/brightscript" uri="MainScene.brs" />
+
+  <interface>
+    <field id="apiBaseUrl" type="string" value="https://roku-photos-dliuigqxeq-uw.a.run.app" />
+  </interface>
+
+  <children>
+    <Rectangle
+      id="bg"
+      width="1920"
+      height="1080"
+      color="0x141820FF"
+    />
+
+    <!-- Dual posters for crossfade; slightly oversized for Ken Burns zoom -->
+    <Poster
+      id="photoA"
+      translation="[-96, -54]"
+      width="2112"
+      height="1188"
+      loadWidth="1920"
+      loadHeight="1080"
+      loadDisplayMode="scaleToFit"
+      opacity="0"
+      visible="false"
+    />
+    <Poster
+      id="photoB"
+      translation="[-96, -54]"
+      width="2112"
+      height="1188"
+      loadWidth="1920"
+      loadHeight="1080"
+      loadDisplayMode="scaleToFit"
+      opacity="0"
+      visible="false"
+    />
+
+    <Video
+      id="videoPlayer"
+      translation="[0, 0]"
+      width="1920"
+      height="1080"
+      visible="false"
+    />
+
+    <LayoutGroup
+      id="chrome"
+      translation="[80, 60]"
+      itemSpacings="[24]"
+      visible="true"
+    >
+      <Label
+        id="titleLabel"
+        text="Roku Photos"
+        width="1760"
+        font="font:LargeBoldSystemFont"
+        color="0xFFFFFFFF"
+      />
+      <Label
+        id="statusLabel"
+        text="Starting…"
+        width="1760"
+        height="120"
+        wrap="true"
+        font="font:MediumSystemFont"
+        color="0xB0B8C0FF"
+      />
+      <Label
+        id="codeLabel"
+        text=""
+        width="1760"
+        horizAlign="center"
+        font="font:LargeBoldSystemFont"
+        color="0xFFFFFFFF"
+      />
+      <Label
+        id="hintLabel"
+        text=""
+        width="1760"
+        height="200"
+        wrap="true"
+        horizAlign="center"
+        font="font:SmallSystemFont"
+        color="0x8A93A0FF"
+      />
+    </LayoutGroup>
+
+    <Animation id="fadeAnim" duration="0.8" easeFunction="inOutQuad" repeat="false">
+      <FloatFieldInterpolator
+        id="fadeOutInterp"
+        key="[0.0, 1.0]"
+        keyValue="[1.0, 0.0]"
+        fieldToInterp="photoA.opacity"
+      />
+      <FloatFieldInterpolator
+        id="fadeInInterp"
+        key="[0.0, 1.0]"
+        keyValue="[0.0, 1.0]"
+        fieldToInterp="photoB.opacity"
+      />
+    </Animation>
+
+    <Animation id="kenBurnsAnim" duration="10" easeFunction="linear" repeat="false">
+      <Vector2DFieldInterpolator
+        id="kenBurnsScale"
+        key="[0.0, 1.0]"
+        keyValue="[[1.0, 1.0], [1.08, 1.08]]"
+        fieldToInterp="photoA.scale"
+      />
+    </Animation>
+  </children>
+</component>

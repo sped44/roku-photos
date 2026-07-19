@@ -1,0 +1,11 @@
+project_id = "your-gcp-project-id"
+region     = "us-west1"
+app_name   = "roku-photos"
+
+# Optional: leave unset to seed REPLACE_ME placeholders, then update secrets via gcloud.
+# oauth_client_id     = ""
+# oauth_client_secret = ""
+
+# After building the companion API:
+# container_image  = "us-west1-docker.pkg.dev/roku-502821/roku-photos/api:latest"
+# public_base_url  = "https://roku-photos-XXXXX-uw.a.run.app"

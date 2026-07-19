@@ -1,0 +1,34 @@
+.DS_Store
+*.log
+.idea/
+.vscode/
+*.code-workspace
+
+# Secrets / local env
+.env
+.env.*
+!.env.example
+**/.env
+!**/.env.example
+
+# Node
+backend/node_modules/
+backend/dist/
+
+# Terraform
+infra/.terraform/
+infra/.terraform.lock.hcl
+infra/*.tfstate
+infra/*.tfstate.*
+infra/terraform.tfvars
+infra/*.tfplan
+infra/tfplan
+infra/crash.log
+
+# Roku build artifacts
+channel/roku-photos.zip
+channel/*.pkg
+channel/out/
+
+# Docker / OS
+**/.dockerignore
