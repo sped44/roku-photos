@@ -50,6 +50,8 @@ sub init()
     ' A slide's dwell time starts only once its photo has loaded.
     m.awaitingPhoto = false
     m.videoFailed = false
+    m.preparedVideos = {}
+    m.prepareTasks = []
     m.photoA.observeField("loadStatus", "onPhotoLoadStatus")
     m.photoB.observeField("loadStatus", "onPhotoLoadStatus")
 
@@ -388,6 +390,7 @@ sub onPreloadTimer()
     if m.phase <> "slideshow" or m.awaitingPhoto then
         return
     end if
+    prepareUpcomingVideos()
     nextItem = m.playlist[(m.index + 1) mod m.playlist.Count()]
     if nextItem = invalid or LCase(nextItem.type) = "video" then
         return
@@ -396,6 +399,26 @@ sub onPreloadTimer()
     back.opacity = 0
     back.visible = true
     back.uri = nextItem.url
+end sub
+
+' Google can take 15 seconds or more to build the version of a video that Roku
+' can play, so ask the server for upcoming videos several slides early.
+sub prepareUpcomingVideos()
+    for offset = 1 to 6
+        item = m.playlist[(m.index + offset) mod m.playlist.Count()]
+        if item <> invalid and LCase(item.type) = "video" and m.preparedVideos[item.id] = invalid then
+            m.preparedVideos[item.id] = true
+            task = CreateObject("roSGNode", "HttpTask")
+            task.method = "HEAD"
+            task.url = item.url
+            task.control = "RUN"
+            ' Hold a reference so the task isn't collected before it finishes.
+            m.prepareTasks.Push(task)
+            if m.prepareTasks.Count() > 8 then
+                m.prepareTasks.Shift()
+            end if
+        end if
+    end for
 end sub
 
 sub revealPhoto()

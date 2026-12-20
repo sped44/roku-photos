@@ -46,6 +46,8 @@ sub exec()
         body = m.top.body
         if body = invalid then body = ""
         sent = xfer.AsyncPostFromString(body)
+    else if method = "HEAD" then
+        sent = xfer.AsyncHead()
     else
         sent = xfer.AsyncGetToString()
     end if
