@@ -21,7 +21,9 @@ import {
   listMediaItems,
   type PickedMediaItem,
 } from "./picker.js";
-import { Store, toPlaylistItem } from "./store.js";
+import { MediaCache } from "./mediaCache.js";
+import { parseRange, sliceStream, type ByteRange } from "./range.js";
+import { DEFAULT_CONFIG, Store, toPlaylistItem, type UserRecord } from "./store.js";
 import {
   deviceTokenFrom,
   isAllowedMediaUpstream,
@@ -47,6 +49,10 @@ function writeSession(req: Request, data: SpikeSessionData): void {
 
 const cfg = loadConfig();
 const store = new Store(cfg.projectId);
+const mediaCache = new MediaCache();
+
+/** Cloud Run rejects responses that declare a length over 32 MiB; those must be chunked. */
+const MAX_DECLARED_LENGTH = 31 * 1024 * 1024;
 const app = express();
 
 app.set("trust proxy", 1);
@@ -442,6 +448,39 @@ app.post("/api/pair/claim", async (req, res) => {
   }
 });
 
+async function freshUserToken(userId: string, user: UserRecord): Promise<string> {
+  const tokens = await ensureFreshToken(cfg, {
+    accessToken: user.accessToken,
+    refreshToken: user.refreshToken,
+    expiresAt: user.expiresAt,
+  });
+  if (tokens.accessToken !== user.accessToken) {
+    await store.upsertUser(userId, { email: user.email, name: user.name }, tokens);
+  }
+  return tokens.accessToken;
+}
+
+function cachedMedia(
+  userId: string,
+  pickerSessionId: string,
+  accessToken: string,
+  minFetchedAt = 0,
+) {
+  return mediaCache.get(
+    `${userId}:${pickerSessionId}`,
+    () => listMediaItems(accessToken, pickerSessionId),
+    minFetchedAt,
+  );
+}
+
+/** Start listing media as soon as the TV asks for its playlist. */
+async function warmMedia(userId: string, pickerSessionId: string): Promise<void> {
+  const user = await store.getUser(userId);
+  if (user) {
+    await cachedMedia(userId, pickerSessionId, await freshUserToken(userId, user));
+  }
+}
+
 app.get("/api/playlist", async (req, res) => {
   try {
     const deviceToken = deviceTokenFrom(req);
@@ -460,6 +499,10 @@ app.get("/api/playlist", async (req, res) => {
       return;
     }
 
+    warmMedia(device.userId, playlist.pickerSessionId).catch((err) =>
+      console.error("Media list warm-up failed", err),
+    );
+
     const publicBase = requestPublicBase(req);
     const items = playlist.items.map((item) => ({
       id: item.id,
@@ -472,7 +515,8 @@ app.get("/api/playlist", async (req, res) => {
     res.json({
       updatedAt: playlist.updatedAt.toDate().toISOString(),
       pickerSessionId: playlist.pickerSessionId,
-      config: playlist.config,
+      // Not user-editable yet, so playlists saved earlier follow the current defaults.
+      config: DEFAULT_CONFIG,
       items,
     });
   } catch (err) {
@@ -506,21 +550,31 @@ app.get("/api/media/:itemId", async (req, res, next) => {
       return;
     }
 
-    const tokens = await ensureFreshToken(cfg, {
-      accessToken: user.accessToken,
-      refreshToken: user.refreshToken,
-      expiresAt: user.expiresAt,
-    });
-    if (tokens.accessToken !== user.accessToken) {
-      await store.upsertUser(
-        device.userId,
-        { email: user.email, name: user.name },
-        tokens,
-      );
-    }
+    const accessToken = await freshUserToken(device.userId, user);
+    // Roku plays larger MP4s with range requests and rejects a full response to one.
+    const rangeHeader = meta.type === "video" ? req.headers.range : undefined;
+    const fetchMedia = (url: string) =>
+      fetch(url + (meta.type === "video" ? "=dv" : "=w1920-h1080"), {
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          ...(rangeHeader ? { Range: rangeHeader } : {}),
+        },
+      });
 
-    const liveItems = await listMediaItems(tokens.accessToken, playlist.pickerSessionId);
-    const live = liveItems.find((i) => i.id === req.params.itemId);
+    let media = await cachedMedia(device.userId, playlist.pickerSessionId, accessToken);
+    let live = media.items.get(req.params.itemId);
+    const videoPending =
+      meta.type === "video" &&
+      (live?.mediaFile?.mediaFileMetadata?.video?.status ?? "READY") !== "READY";
+    if (videoPending && Date.now() - media.fetchedAt > 60_000) {
+      media = await cachedMedia(
+        device.userId,
+        playlist.pickerSessionId,
+        accessToken,
+        media.fetchedAt + 1,
+      );
+      live = media.items.get(req.params.itemId);
+    }
     const baseUrl = live?.mediaFile?.baseUrl;
     if (!baseUrl) {
       res
@@ -540,12 +594,29 @@ app.get("/api/media/:itemId", async (req, res, next) => {
       }
     }
 
-    const suffix = meta.type === "video" ? "=dv" : "=w1920-h1080";
-    // Progressive MP4 to Roku: do not forward Range to Google. Advertising
-    // Accept-Ranges we can't honor causes Roku to stall on partial requests.
-    const upstream = await fetch(baseUrl + suffix, {
-      headers: { Authorization: `Bearer ${tokens.accessToken}` },
-    });
+    let upstream = await fetchMedia(baseUrl);
+    if (upstream.status === 401 || upstream.status === 403) {
+      // The cached URL may have expired early; list again and retry once.
+      await upstream.body?.cancel();
+      media = await cachedMedia(
+        device.userId,
+        playlist.pickerSessionId,
+        accessToken,
+        media.fetchedAt + 1,
+      );
+      upstream = await fetchMedia(
+        media.items.get(req.params.itemId)?.mediaFile?.baseUrl ?? baseUrl,
+      );
+    }
+    if (upstream.status === 416) {
+      await upstream.body?.cancel();
+      const contentRange = upstream.headers.get("content-range");
+      if (contentRange) {
+        res.setHeader("Content-Range", contentRange);
+      }
+      res.status(416).end();
+      return;
+    }
     if (!upstream.ok) {
       res
         .status(upstream.status)
@@ -553,15 +624,38 @@ app.get("/api/media/:itemId", async (req, res, next) => {
       return;
     }
 
+    let contentLength = upstream.headers.get("content-length");
+    let slice: ByteRange | undefined;
     res.status(200);
+    if (upstream.status === 206) {
+      res.status(206);
+      res.setHeader("Content-Range", upstream.headers.get("content-range") ?? "");
+    } else if (rangeHeader && contentLength) {
+      // Google ignored the range, so cut it out of the full response here.
+      const total = Number(contentLength);
+      const range = parseRange(rangeHeader, total);
+      if (range === null) {
+        await upstream.body?.cancel();
+        res.status(416).setHeader("Content-Range", `bytes */${total}`).end();
+        return;
+      }
+      if (range) {
+        slice = range;
+        contentLength = String(range.end - range.start + 1);
+        res.status(206);
+        res.setHeader("Content-Range", `bytes ${range.start}-${range.end}/${total}`);
+      }
+    }
+    if (meta.type === "video") {
+      res.setHeader("Accept-Ranges", "bytes");
+    }
     const contentType =
       meta.type === "video"
         ? "video/mp4"
         : (upstream.headers.get("content-type") ?? meta.mime);
     res.setHeader("Content-Type", contentType);
     res.setHeader("Cache-Control", "private, max-age=120");
-    const contentLength = upstream.headers.get("content-length");
-    if (contentLength) {
+    if (contentLength && Number(contentLength) <= MAX_DECLARED_LENGTH) {
       res.setHeader("Content-Length", contentLength);
     }
 
@@ -570,11 +664,16 @@ app.get("/api/media/:itemId", async (req, res, next) => {
       return;
     }
 
-    await pipeline(
-      Readable.fromWeb(upstream.body as import("node:stream/web").ReadableStream),
-      res,
+    const source = Readable.fromWeb(
+      upstream.body as import("node:stream/web").ReadableStream,
     );
+    await (slice ? pipeline(source, sliceStream(slice), res) : pipeline(source, res));
   } catch (err) {
+    if (res.headersSent) {
+      // Usually the Roku closing a partial download early.
+      res.destroy();
+      return;
+    }
     next(err);
   }
 });

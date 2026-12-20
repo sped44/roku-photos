@@ -13,8 +13,13 @@ sub Main(args as dynamic)
         end if
     end if
 
+    appManager = CreateObject("roAppManager")
     while true
-        msg = wait(0, m.port)
+        msg = wait(30000, m.port)
+        if scene.keepAwake = true then
+            ' Counts as a remote key press, which resets the screensaver timer.
+            appManager.UpdateLastKeyPressTime()
+        end if
         msgType = type(msg)
         if msgType = "roSGScreenEvent" then
             if msg.isScreenClosed() then
