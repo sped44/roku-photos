@@ -4,6 +4,8 @@
 
   <interface>
     <field id="apiBaseUrl" type="string" value="https://roku-photos-dliuigqxeq-uw.a.run.app" />
+    <!-- True while the slideshow runs; Main() then holds off the screensaver. -->
+    <field id="keepAwake" type="boolean" value="false" />
   </interface>
 
   <children>

@@ -45,8 +45,8 @@ export type DeviceRecord = {
   createdAt: Timestamp;
 };
 
-const DEFAULT_CONFIG: SlideshowConfig = {
-  photoDwellSeconds: 10,
+export const DEFAULT_CONFIG: SlideshowConfig = {
+  photoDwellSeconds: 7,
   shuffle: true,
 };
 

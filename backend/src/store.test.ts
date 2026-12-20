@@ -213,7 +213,7 @@ describe("Store", () => {
     expect(playlist).toMatchObject({
       pickerSessionId: "session-1",
       items,
-      config: { photoDwellSeconds: 10, shuffle: true },
+      config: { photoDwellSeconds: 7, shuffle: true },
     });
     expect(playlist?.updatedAt).toBeInstanceOf(Timestamp);
   });

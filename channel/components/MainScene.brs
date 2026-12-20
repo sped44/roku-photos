@@ -22,7 +22,7 @@ sub init()
     m.playlist = invalid
     m.playlistUpdatedAt = ""
     m.index = 0
-    m.photoDwellSeconds = 10
+    m.photoDwellSeconds = 7
     m.shuffle = true
     m.httpPurpose = ""
 
@@ -46,6 +46,23 @@ sub init()
     m.bufferTimer.repeat = false
     m.bufferTimer.duration = 90
     m.bufferTimer.observeField("fire", "onBufferTimeout")
+
+    ' A slide's dwell time starts only once its photo has loaded.
+    m.awaitingPhoto = false
+    m.videoFailed = false
+    m.photoA.observeField("loadStatus", "onPhotoLoadStatus")
+    m.photoB.observeField("loadStatus", "onPhotoLoadStatus")
+
+    m.photoLoadTimer = CreateObject("roSGNode", "Timer")
+    m.photoLoadTimer.repeat = false
+    m.photoLoadTimer.duration = 45
+    m.photoLoadTimer.observeField("fire", "onPhotoLoadTimeout")
+
+    ' Preload the next photo after the crossfade is done with the back poster.
+    m.preloadTimer = CreateObject("roSGNode", "Timer")
+    m.preloadTimer.repeat = false
+    m.preloadTimer.duration = 1.5
+    m.preloadTimer.observeField("fire", "onPreloadTimer")
 
     showChrome(true)
     showStatus("Connecting to " + m.apiBaseUrl)
@@ -97,6 +114,7 @@ end sub
 
 sub startPairing()
     m.phase = "pair_start"
+    m.top.keepAwake = false
     m.refreshTimer.control = "stop"
     showChrome(true)
     showStatus("Starting device pairing…")
@@ -166,6 +184,7 @@ sub applyPlaylist(data as object, restart as boolean)
         showChrome(true)
         showStatus("Playlist empty. Pick media on the companion site, then press OK.")
         m.phase = "empty"
+        m.top.keepAwake = false
         return
     end if
 
@@ -189,6 +208,7 @@ sub applyPlaylist(data as object, restart as boolean)
         m.playlistUpdatedAt = data.updatedAt
     end if
     m.phase = "slideshow"
+    m.top.keepAwake = true
     m.refreshTimer.control = "start"
     if restart then
         m.index = 0
@@ -270,6 +290,9 @@ sub onHttpResponse()
 end sub
 
 sub hideMedia()
+    m.awaitingPhoto = false
+    m.photoLoadTimer.control = "stop"
+    m.preloadTimer.control = "stop"
     m.fadeAnim.control = "stop"
     m.kenBurnsAnim.control = "stop"
     m.photoA.visible = false
@@ -309,14 +332,78 @@ sub startKenBurns(target as object)
 end sub
 
 sub playPhoto(url as string)
+    m.slideTimer.control = "stop"
+    m.preloadTimer.control = "stop"
+    m.awaitingPhoto = false
+    back = backPoster()
+
+    ' The current photo stays on screen until this one has loaded.
+    if m.fadeAnim.state = "running" then
+        m.fadeAnim.control = "finish"
+    end if
+    back.opacity = 0
+    back.scale = [1.0, 1.0]
+    back.visible = true
+
+    if back.uri <> url or back.loadStatus = "failed" then
+        back.uri = ""
+        back.uri = url
+    end if
+
+    m.awaitingPhoto = true
+    if back.loadStatus = "ready" then
+        revealPhoto()
+    else
+        m.photoLoadTimer.control = "start"
+    end if
+end sub
+
+sub onPhotoLoadStatus()
+    if not m.awaitingPhoto then
+        return
+    end if
+    status = backPoster().loadStatus
+    if status = "ready" then
+        revealPhoto()
+    else if status = "failed" then
+        skipPhoto()
+    end if
+end sub
+
+sub onPhotoLoadTimeout()
+    if m.awaitingPhoto then
+        skipPhoto()
+    end if
+end sub
+
+' Move on shortly; the pause avoids racing through the playlist if the server is down.
+sub skipPhoto()
+    m.awaitingPhoto = false
+    m.photoLoadTimer.control = "stop"
+    m.slideTimer.duration = 2
+    m.slideTimer.control = "start"
+end sub
+
+sub onPreloadTimer()
+    if m.phase <> "slideshow" or m.awaitingPhoto then
+        return
+    end if
+    nextItem = m.playlist[(m.index + 1) mod m.playlist.Count()]
+    if nextItem = invalid or LCase(nextItem.type) = "video" then
+        return
+    end if
+    back = backPoster()
+    back.opacity = 0
+    back.visible = true
+    back.uri = nextItem.url
+end sub
+
+sub revealPhoto()
+    m.awaitingPhoto = false
+    m.photoLoadTimer.control = "stop"
     showChrome(false)
     front = frontPoster()
     back = backPoster()
-
-    back.uri = url
-    back.visible = true
-    back.opacity = 0
-    back.scale = [1.0, 1.0]
 
     if front.visible = true and front.opacity > 0.05 then
         m.fadeOutInterp.fieldToInterp = front.id + ".opacity"
@@ -334,6 +421,7 @@ sub playPhoto(url as string)
     m.top.setFocus(true)
     m.slideTimer.duration = m.photoDwellSeconds
     m.slideTimer.control = "start"
+    m.preloadTimer.control = "start"
 end sub
 
 sub playCurrent()
@@ -355,6 +443,7 @@ sub playCurrent()
         content.title = item.filename
         content.streamformat = "mp4"
         m.videoPlayer.content = content
+        m.videoFailed = false
         m.videoPlayer.visible = true
         m.videoPlayer.setFocus(true)
         m.videoPlayer.control = "play"
@@ -395,11 +484,22 @@ sub onVideoState()
         if m.bufferTimer <> invalid then
             m.bufferTimer.control = "stop"
         end if
+        m.preloadTimer.control = "start"
     else if state = "finished" or state = "error" then
+        if state = "error" then
+            print "Video error "; m.videoPlayer.errorCode; " "; m.videoPlayer.errorMsg; " ("; m.videoPlayer.content.title; ")"
+        end if
         if m.bufferTimer <> invalid then
             m.bufferTimer.control = "stop"
         end if
-        advance()
+        ' A failed video reports "error" and then "finished"; advance only once.
+        if state = "error" then
+            m.videoFailed = true
+            m.slideTimer.duration = 1
+            m.slideTimer.control = "start"
+        else if not m.videoFailed then
+            advance()
+        end if
     end if
 end sub
 
