@@ -1,5 +1,3 @@
-import { Transform } from "node:stream";
-
 export type ByteRange = { start: number; end: number };
 
 /** Parse a single-range header. Returns null if unsatisfiable, undefined if it should be ignored. */
@@ -21,17 +19,4 @@ export function parseRange(
   }
   const end = match[2] ? Math.min(Number(match[2]), total - 1) : total - 1;
   return end >= start ? { start, end } : undefined;
-}
-
-/** Pass through only the bytes in the range, for upstreams that ignore Range. */
-export function sliceStream({ start, end }: ByteRange): Transform {
-  let offset = 0;
-  return new Transform({
-    transform(chunk: Buffer, _encoding, callback) {
-      const from = Math.max(0, start - offset);
-      const to = Math.min(chunk.length, end + 1 - offset);
-      offset += chunk.length;
-      callback(null, from < to ? chunk.subarray(from, to) : undefined);
-    },
-  });
 }

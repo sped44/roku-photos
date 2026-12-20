@@ -1,7 +1,5 @@
-import { Readable } from "node:stream";
-import { buffer } from "node:stream/consumers";
 import { describe, expect, it } from "vitest";
-import { parseRange, sliceStream } from "./range.js";
+import { parseRange } from "./range.js";
 
 describe("parseRange", () => {
   it.each([
@@ -17,18 +15,5 @@ describe("parseRange", () => {
     [undefined, undefined],
   ])("%s", (header, expected) => {
     expect(parseRange(header, 100)).toEqual(expected);
-  });
-});
-
-describe("sliceStream", () => {
-  it.each([
-    [0, 9, "0123456789"],
-    [2, 6, "23456"],
-    [3, 3, "3"],
-    [8, 9, "89"],
-  ])("keeps bytes %i-%i across chunks", async (start, end, expected) => {
-    const chunks = ["0123", "456", "789"].map((c) => Buffer.from(c));
-    const out = await buffer(Readable.from(chunks).pipe(sliceStream({ start, end })));
-    expect(out.toString()).toBe(expected);
   });
 });
